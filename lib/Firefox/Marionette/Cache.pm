@@ -33,6 +33,7 @@ our @EXPORT_OK = qw(
   CLEAR_FINGERPRINTING_PROTECTION_STATE
   CLEAR_BOUNCE_TRACKING_PROTECTION_STATE
   CLEAR_MESSAGING_LAYER_SECURITY_STATE
+  CLEAR_TLS_TOKEN_CACHE
   CLEAR_STORAGE_PERMISSIONS
   CLEAR_SHUTDOWN_EXCEPTIONS
   CLEAR_ALL
@@ -51,6 +52,7 @@ sub CLEAR_NETWORK_CACHE                    { return 2 }
 sub CLEAR_IMAGE_CACHE                      { return 4 }
 sub CLEAR_JS_CACHE                         { return 8 }
 sub CLEAR_DOWNLOADS                        { return 16 }
+sub CLEAR_TLS_TOKEN_CACHE                  { return 32 }
 sub CLEAR_MEDIA_DEVICES                    { return 64 }
 sub CLEAR_DOM_QUOTA                        { return 128 }
 sub CLEAR_DOM_PUSH_NOTIFICATIONS           { return 512 }
@@ -90,6 +92,15 @@ sub CLEAR_ALL_CACHES {
 sub CLEAR_DOM_STORAGES {
     return CLEAR_DOM_QUOTA() | CLEAR_DOM_PUSH_NOTIFICATIONS() | CLEAR_REPORTS();
 }
+
+# Note: CLEAR_TLS_TOKEN_CACHE is deliberately not included in the
+# composite masks below.  Bit 5 was CLEAR_PASSWORDS up to Firefox 139,
+# was unassigned in Firefox 140-151, and only became CLEAR_TLS_TOKEN_CACHE
+# in Firefox 152, so a hardcoded mask would either delete saved logins
+# or set a meaningless bit on older browsers.  To clear exactly what a
+# given Firefox version includes in these composites, resolve the mask
+# against the connected browser, e.g. by passing the result of
+# $firefox->check_cache_key('CLEAR_COOKIES_AND_SITE_DATA') to clear_cache().
 
 sub CLEAR_COOKIES_AND_SITE_DATA {
     return CLEAR_COOKIES() | CLEAR_COOKIE_BANNER_EXECUTED_RECORD() |
