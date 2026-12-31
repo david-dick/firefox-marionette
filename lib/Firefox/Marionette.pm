@@ -7741,6 +7741,14 @@ sub _setup_new_profile {
         }
         $profile->download_directory($download_directory);
         $profile->set_value( 'browser.bookmarks.file', $bookmarks_path, 1 );
+        # https://bugzilla.mozilla.org/show_bug.cgi?id=2034168 - Firefox 153+
+        # requires opt-in for extension file:// access.  Safe to waive here:
+        # this pref is only written into the ephemeral profile generated for
+        # this automated session, and extensions installed via Addon:Install
+        # must still be able to run content scripts on file:// pages (also
+        # in -safe-mode sessions, where $self->{addons} is false).
+        $profile->set_value( 'extensions.webextensions.fileSchemeAccess.requireOptIn',
+            'false' );
         if (
             !$self->_is_firefox_major_version_at_least(
                 _MIN_VERSION_FOR_LINUX_SANDBOX()
@@ -8674,8 +8682,13 @@ sub new_session {
 
     if ( ( defined $capabilities ) && ( defined $capabilities->timeouts() ) ) {
         $self->timeouts( $capabilities->timeouts() );
-        $new->timeouts( $capabilities->timeouts() );
+        $new->{timeouts} = $capabilities->timeouts();
     }
+
+    # WebDriver:GetCapabilities was removed in Firefox 151, so
+    # capabilities() returns this stored session response instead of
+    # issuing the command again.
+    $self->{_cached_per_instance}->{_capabilities} = $new;
     return ( $self->{session_id}, $new );
 }
 
@@ -9276,6 +9289,9 @@ sub delete_session {
     );
     my $response = $self->_get_response($message_id);
     delete $self->{session_id};
+    if ( $self->{_cached_per_instance} ) {
+        delete $self->{_cached_per_instance}->{_capabilities};
+    }
     return $self;
 }
 
@@ -9469,6 +9485,11 @@ sub _command {
 
 sub capabilities {
     my ($self) = @_;
+    if (   ( $self->{_cached_per_instance} )
+        && ( $self->{_cached_per_instance}->{_capabilities} ) )
+    {
+        return $self->{_cached_per_instance}->{_capabilities};
+    }
     my $message_id = $self->_new_message_id();
     $self->_send_request(
         [
@@ -9860,6 +9881,12 @@ sub timeouts {
             );
             $self->_get_response($message_id);
         }
+        if (   ( $self->{_cached_per_instance} )
+            && ( $self->{_cached_per_instance}->{_capabilities} ) )
+        {
+            $self->{_cached_per_instance}->{_capabilities}->{timeouts} =
+              $new;
+        }
     }
     return $old;
 }
@@ -9950,7 +9977,7 @@ sub accept_dialog {
     );
     my $message_id = $self->_new_message_id();
     $self->_send_request(
-        [ _COMMAND(), $message_id, $self->_command('WebDriver:AcceptDialog') ]
+        [ _COMMAND(), $message_id, $self->_command('WebDriver:AcceptAlert') ]
     );
     my $response = $self->_get_response($message_id);
     return $self;
@@ -10986,6 +11013,9 @@ sub quit {
             if ( $self->_session_id() ) {
                 $self->_quit_over_marionette($flags);
                 delete $self->{session_id};
+                if ( $self->{_cached_per_instance} ) {
+                    delete $self->{_cached_per_instance}->{_capabilities};
+                }
             }
             $self->_terminate_xvfb();
             1;

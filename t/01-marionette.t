@@ -976,7 +976,7 @@ SKIP: {
 	ok(not($firefox->script('window.open("about:blank", "_blank");')), "Opening new window to about:blank via 'window.open' script");
 	ok($firefox->close_current_window_handle(), "Closed new tab/window");
 	SKIP: {
-		if ($major_version < 55) {
+		if ($major_version < 55 or $ENV{NO_NETWORK}) {
 			skip("Deleting and re-creating sessions can hang firefox for old versions", 1);
 		}
 		ok($firefox->delete_session()->new_session(), "\$firefox->delete_session()->new_session() has cleared the old session and created a new session");
@@ -1979,6 +1979,7 @@ SKIP: {
 				local $TODO = $TODO || ($major_version < 132 && $name =~ /^(?:CLEAR_SESSION_HISTORY|CLEAR_FORGET_ABOUT_SITE)$/) ? "Old firefox (less than 132) can have different values for Firefox::Marionette::Cache constants" : q[];
 				local $TODO = $TODO || ($major_version < 135 && $name =~ /^(?:CLEAR_COOKIES_AND_SITE_DATA|CLEAR_FORGET_ABOUT_SITE)$/) ? "Old firefox (less than 135) can have different values for Firefox::Marionette::Cache constants" : q[];
 				local $TODO = $TODO || ($major_version < 148 && $name =~ /^(?:CLEAR_PREDICTOR_NETWORK_DATA|CLEAR_FORGET_ABOUT_SITE)$/) ? "Old firefox (less than 148) can have different values for Firefox::Marionette::Cache constants" : q[];
+				local $TODO = $TODO || ($major_version >= 152 && $name =~ /^(?:CLEAR_COOKIES_AND_SITE_DATA|CLEAR_FORGET_ABOUT_SITE)$/) ? "Firefox 152+ adds CLEAR_TLS_TOKEN_CACHE to these composites; the module keeps the legacy masks so older versions don't delete saved passwords - use check_cache_key() for the browser's value" : q[];
 				my $result = $firefox->check_cache_key($name);
 				ok($result == &$name(), "\$firefox->check_cache_key($name) eq Firefox::Marionette::Cache::${name} which should be $result and is " . &$name());
 			}
@@ -2474,17 +2475,22 @@ SKIP: {
 	ok(ref $firefox->set_pref('browser.history.maxStateObjectSize', $original_max_url_length) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set 'browser.history.maxStateObjectSize' to the original '$original_max_url_length'");
 	$max_url_length = $firefox->get_pref('browser.history.maxStateObjectSize');
 	ok($max_url_length == $original_max_url_length, "Retrieved browser.history.maxStateObjectSize as a number '$max_url_length' which was equal to the original setting of '$original_max_url_length'");
-	my $original_use_system_colours = $firefox->get_pref('browser.display.use_system_colors');
-	ok($original_use_system_colours =~ /^[01]$/smx, "Retrieved browser.display.use_system_colors as a boolean '$original_use_system_colours', and set it as true");
-	ok(ref $firefox->set_pref('browser.display.use_system_colors', \1) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set 'browser.display.use_system_colors' to 'true'");;
-	my $use_system_colours = $firefox->get_pref('browser.display.use_system_colors');
-	ok($use_system_colours, "Retrieved browser.display.use_system_colors as true '$use_system_colours'");
-	ok(ref $firefox->set_pref('browser.display.use_system_colors', \0) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set 'browser.display.use_system_colors' to 'false'");;
-	$use_system_colours = $firefox->get_pref('browser.display.use_system_colors');
-	ok(!$use_system_colours, "Retrieved browser.display.use_system_colors as false '$use_system_colours'");
-	ok(ref $firefox->clear_pref('browser.display.use_system_colors', \0) eq $class, "\$firefox->clear_pref correctly returns itself for chaining and cleared 'browser.display.use_system_colors'");
-	$use_system_colours = $firefox->get_pref('browser.display.use_system_colors');
-	ok($use_system_colours == $original_use_system_colours, "Retrieved original browser.display.use_system_colors as a boolean '$use_system_colours'");
+	my $use_system_colours_pref = 'browser.display.use_system_colors';
+	if ($major_version >= 151) {
+		# https://bugzilla.mozilla.org/show_bug.cgi?id=1950995 - pref was replaced by the tristate browser.display.document_color_use
+		$use_system_colours_pref = 'browser.display.document_color_use';
+	}
+	my $original_use_system_colours = $firefox->get_pref($use_system_colours_pref);
+	ok($original_use_system_colours =~ /^[01]$/smx, "Retrieved $use_system_colours_pref as a boolean '$original_use_system_colours', and set it as true");
+	ok(ref $firefox->set_pref($use_system_colours_pref, \1) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set '$use_system_colours_pref' to 'true'");;
+	my $use_system_colours = $firefox->get_pref($use_system_colours_pref);
+	ok($use_system_colours, "Retrieved $use_system_colours_pref as true '$use_system_colours'");
+	ok(ref $firefox->set_pref($use_system_colours_pref, \0) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set '$use_system_colours_pref' to 'false'");;
+	$use_system_colours = $firefox->get_pref($use_system_colours_pref);
+	ok(!$use_system_colours, "Retrieved $use_system_colours_pref as false '$use_system_colours'");
+	ok(ref $firefox->clear_pref($use_system_colours_pref, \0) eq $class, "\$firefox->clear_pref correctly returns itself for chaining and cleared '$use_system_colours_pref'");
+	$use_system_colours = $firefox->get_pref($use_system_colours_pref);
+	ok($use_system_colours == $original_use_system_colours, "Retrieved original $use_system_colours_pref as a boolean '$use_system_colours'");
 	ok(!defined $firefox->get_pref('browser.no_such_key'), "Returned undef when querying for a non-existant key of 'browser.no_such_key'");
 	my $new_value = "Can't be real:$$";
 	ok(ref $firefox->set_pref('browser.no_such_key', $new_value) eq $class, "\$firefox->set_pref correctly returns itself for chaining and set 'browser.no_such_key' to '$new_value'");
@@ -3065,7 +3071,7 @@ SKIP: {
 	if (!$skip_message) {
 		$at_least_one_success = 1;
 	}
-	if ($skip_message) {
+	if ($skip_message or $ENV{NO_NETWORK}) {
 		skip($skip_message, 247);
 	}
 	ok($firefox, "Firefox has started in Marionette mode without defined capabilities, but with a defined profile and debug turned off");
