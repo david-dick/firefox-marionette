@@ -7742,13 +7742,17 @@ sub _setup_new_profile {
         $profile->download_directory($download_directory);
         $profile->set_value( 'browser.bookmarks.file', $bookmarks_path, 1 );
         # https://bugzilla.mozilla.org/show_bug.cgi?id=2034168 - Firefox 153+
-        # requires opt-in for extension file:// access.  Safe to waive here:
-        # this pref is only written into the ephemeral profile generated for
-        # this automated session, and extensions installed via Addon:Install
-        # must still be able to run content scripts on file:// pages (also
-        # in -safe-mode sessions, where $self->{addons} is false).
-        $profile->set_value( 'extensions.webextensions.fileSchemeAccess.requireOptIn',
-            'false' );
+        # requires opt-in for extension file:// access.  The consent is only
+        # waived when the caller passes file_scheme_access => 1: the pref
+        # disables the approval check for every extension installed into the
+        # generated profile, so it is not waived by default.  Extensions that
+        # legitimately need file:// content scripts (stealth, Addon:Install
+        # targets on local pages) require the explicit opt-in.
+        if ( $parameters{file_scheme_access} ) {
+            $profile->set_value(
+                'extensions.webextensions.fileSchemeAccess.requireOptIn',
+                'false' );
+        }
         if (
             !$self->_is_firefox_major_version_at_least(
                 _MIN_VERSION_FOR_LINUX_SANDBOX()
@@ -14121,6 +14125,8 @@ accepts an optional hash as a parameter.  Allowed keys are below;
 =item * developer - only allow a L<developer edition|https://www.mozilla.org/en-US/firefox/developer/> to be launched. This defaults to "0" (off).
 
 =item * devtools - begin the session with the L<devtools|https://developer.mozilla.org/en-US/docs/Tools> window opened in a separate window.
+
+=item * file_scheme_access - waive Firefox's opt-in consent for extension access to file:// URLs in the generated profile.  Firefox 153 made this access opt-in per extension (L<bug 2034168|https://bugzilla.mozilla.org/show_bug.cgi?id=2034168>); when set, this module sets C<extensions.webextensions.fileSchemeAccess.requireOptIn> to C<false>, disabling the approval check for EVERY extension in the profile.  This defaults to "0" -- only opt in when an installed extension genuinely needs local-file access.  Has no effect when profile_name/profile is supplied.
 
 =item * geo - setup the browser L<preferences|http://kb.mozillazine.org/About:config> to allow the L<Geolocation API|https://developer.mozilla.org/en-US/docs/Web/API/Geolocation_API> to work.  If the value for this key is a L<URI|URI> object or a string beginning with '^(?:data|http)', this object will be retrieved using the L<json|/json> method and the response will used to build a L<GeoLocation|Firefox::Mozilla::GeoLocation> object, which will be sent to the L<geo|/geo> method.  If the value for this key is a hash, the hash will be used to build a L<GeoLocation|Firefox::Mozilla::GeoLocation> object, which will be sent to the L<geo|/geo> method.
 
